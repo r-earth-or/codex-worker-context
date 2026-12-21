@@ -1,5 +1,7 @@
 # Codex Worker 上下文插件
 
+> 本仓库是 [cross-device-superagent](https://github.com/r-earth-or/cross-device-superagent) 的官方 Worker 插件，用于接入本机 Codex。
+
 这个仓库维护 Worker 与本机 Codex 的接入，以及可注入执行会话的[上下文回报提示](prompts/worker-context.md)。中心持有任务，Worker 负责连接，Codex 的执行 agent 处理实际工作。
 
 ## 接入范围
@@ -46,7 +48,7 @@ Worker 不打包本插件，而是从 npm 下载 `@cross-device-superagent/codex
 
 ## 开发与验证
 
-在本仓运行 `npm ci` 和 `npm test`。测试用 `test/fake-codex.mjs` 模拟 `codex app-server` JSON-RPC 协议（及 `codex exec --json` 遗留行为测试），覆盖 `thread/start`/`resume`/`fork`、`turn/start`/`steer`/`interrupt`、`thread/unsubscribe` 写锁释放、`ServerRequest` 拦截、权限沿用、问题回报、`reattach`、凭据隔离、分页读取和工作区授权。
+在本仓运行 `npm ci` 和 `npm test`。测试用 `test/fake-codex.mjs` 模拟 `codex app-server` JSON-RPC 协议（及 `codex exec --json` 遗留行为测试），覆盖 `thread/start`/`resume`/`fork`、`turn/start`/`steer`/`interrupt`、`thread/unsubscribe` 写锁释放、`ServerRequest` 拦截、权限沿用、问题回报、`reattach`、凭据隔离、分页读取和工作区授权。与中心、Worker 的联调方法见 [cross-device-superagent](https://github.com/r-earth-or/cross-device-superagent) 的 README。
 
 ## 许可证
 
