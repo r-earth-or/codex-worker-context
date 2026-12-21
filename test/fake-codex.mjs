@@ -78,6 +78,7 @@ function appServer() {
   let turnTimer = null;
   let pendingQuestion = null;
   let pendingElicit = null;
+  let pendingApproval = null;
   createInterface({ input: process.stdin }).on("line", line => {
     const message = JSON.parse(line);
     if (message.id === undefined) {
@@ -101,6 +102,13 @@ function appServer() {
         const { threadId } = pendingElicit;
         pendingElicit = null;
         const final = JSON.stringify({ kind: "done", text: `elicit:${message.result.action}` });
+        notify("item/completed", { threadId, turnId: activeTurnId, item: { id: "a1", type: "agentMessage", phase: "final_answer", text: final } });
+        notify("turn/completed", { threadId, turnId: activeTurnId, turn: { id: activeTurnId, status: "completed" } });
+      }
+      if (pendingApproval && message.id === "req-approve" && message.result) {
+        const { threadId } = pendingApproval;
+        pendingApproval = null;
+        const final = JSON.stringify({ kind: "done", text: `approval:${message.result.decision}` });
         notify("item/completed", { threadId, turnId: activeTurnId, item: { id: "a1", type: "agentMessage", phase: "final_answer", text: final } });
         notify("turn/completed", { threadId, turnId: activeTurnId, turn: { id: activeTurnId, status: "completed" } });
       }
@@ -211,6 +219,13 @@ function appServer() {
             threadId: params.threadId, turnId: activeTurnId, serverName: "computer_use", mode: "form",
             message: "Allow access to Chrome?", requestedSchema: { type: "object", properties: {} },
             _meta: null, environmentId: null,
+          } });
+          return;
+        }
+        if (mode === "approval-live") {
+          pendingApproval = { threadId: params.threadId };
+          send({ id: "req-approve", method: "item/commandExecution/requestApproval", params: {
+            threadId: params.threadId, turnId: activeTurnId, command: "npm publish",
           } });
           return;
         }

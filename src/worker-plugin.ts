@@ -35,8 +35,8 @@ interface RunInput {
   askCenter?: CodexRunInput["askCenter"];
 }
 
-/** fork and quota have no center protocol yet: declare only what the Worker serves. */
-const UNSERVED = new Set(["fork", "quota"]);
+/** fork has no center protocol yet: declare only what the Worker serves. */
+const UNSERVED = new Set(["fork"]);
 
 export function createWorkerPlugin(host: PluginHost) {
   if (host.apiVersion !== PLUGIN_API_VERSION) throw new Error(`unsupported plugin API ${host.apiVersion}`);
@@ -50,10 +50,12 @@ export function createWorkerPlugin(host: PluginHost) {
   return {
     id: plugin.id,
     harness: "codex",
+    label: plugin.label,
     ...(host.model && { model: host.model }),
     capabilities: plugin.capabilities.filter(name => !UNSERVED.has(name)),
     appearance: plugin.appearance,
     sessions: plugin.sessions,
+    quota: () => plugin.quota(),
     discoverWorkspaces: () => plugin.sessions.discoverWorkspaces(),
     run: async (action: "start" | "resume", input: RunInput) => {
       const outcome = action === "start"

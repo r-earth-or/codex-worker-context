@@ -131,6 +131,7 @@ export const APPEARANCE: PluginAppearance = {
 
 export interface CodexPlugin {
   id: "codex";
+  label: string;
   capabilities: string[];
   appearance: PluginAppearance;
   sessions: CodexSessionContext;
@@ -627,6 +628,7 @@ export function createCodexPlugin(options: CodexPluginOptions = {}): CodexPlugin
         }[];
         command?: unknown;
         reason?: string | null;
+        permissions?: unknown;
       };
       if (method === "item/tool/requestUserInput") {
         const questions = payload.questions ?? [];
@@ -690,20 +692,49 @@ export function createCodexPlugin(options: CodexPluginOptions = {}): CodexPlugin
         }
         return { action: "decline", content: null, _meta: null };
       }
-      // The reviewer is auto_review: no approval ever waits for a person.
-      // Report the request as blocked, interrupt the turn, and answer each
-      // request with the schema-correct "grant nothing" response.
+      // The reviewer is auto_review: any approval request that still surfaces
+      // is forwarded through askCenter when available; otherwise report it as
+      // blocked, interrupt the turn, and answer with the schema-correct
+      // "grant nothing" response.
       if (method.endsWith("requestApproval") || method === "applyPatchApproval" || method === "execCommandApproval") {
+        const detail = typeof payload.command === "string" ? payload.command
+          : Array.isArray(payload.command) ? payload.command.join(" ")
+          : typeof payload.reason === "string" && payload.reason.trim() ? payload.reason
+          : method;
+        const promptText = sanitizeSecrets(`[Codex 审批请求] ${detail}`).slice(0, 4096);
+        const approveReply = () => {
+          if (method === "item/permissions/requestApproval") {
+            const requested = payload.permissions && typeof payload.permissions === "object"
+              ? payload.permissions
+              : {};
+            return { permissions: requested, scope: "turn" };
+          }
+          if (method === "applyPatchApproval" || method === "execCommandApproval") return { decision: "approved" };
+          return { decision: "accept" };
+        };
+        const declineReply = (abortOnLegacy: boolean) => {
+          if (method === "item/permissions/requestApproval") return { permissions: {}, scope: "turn" };
+          if (method === "applyPatchApproval" || method === "execCommandApproval") {
+            return { decision: abortOnLegacy ? "abort" : "denied" };
+          }
+          return { decision: "decline" };
+        };
+        if (input.askCenter && threadId && activeTurnId && !settled && !cancelled) {
+          const answer = await input.askCenter({
+            kind: "question",
+            text: promptText,
+            options: ["允许", "拒绝"],
+          }).catch(() => null);
+          if (settled || cancelled) return declineReply(true);
+          if (answer && typeof answer.text === "string" && answer.text.trim()) {
+            return isDeclineReply(answer.text) ? declineReply(false) : approveReply();
+          }
+        }
         if (threadId && activeTurnId && !settled && !cancelled) {
-          const detail = typeof payload.command === "string" ? payload.command
-            : Array.isArray(payload.command) ? payload.command.join(" ")
-            : payload.reason ?? method;
           pendingReport = { kind: "blocked", text: `Codex 需要人工审批：${detail}`.slice(0, 4096) };
           void runner.request("turn/interrupt", { threadId, turnId: activeTurnId }).catch(() => {});
         }
-        if (method === "item/permissions/requestApproval") return { permissions: {}, scope: "turn" };
-        if (method === "applyPatchApproval" || method === "execCommandApproval") return { decision: "abort" };
-        return { decision: "decline" };
+        return declineReply(true);
       }
       throw new Error(`unsupported server request ${method}`);
     });
@@ -942,8 +973,9 @@ export function createCodexPlugin(options: CodexPluginOptions = {}): CodexPlugin
 
   return {
     id: "codex",
+    label: "Codex",
     appearance: APPEARANCE,
-    capabilities: ["execute", "report", "attach", "resume", "review", "reply", "context", "test", "fork", "quota"],
+    capabilities: ["execute", "report", "attach", "resume", "review", "reply", "context", "test", "fork", "quota", "session_goal"],
     sessions: {
       list: workspace => listCodexSessions(appServer(), workspace),
       read: (workspace, sessionId, readOptions) => readCodexSession(appServer(), workspace, sessionId, readOptions),

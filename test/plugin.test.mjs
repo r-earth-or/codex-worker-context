@@ -228,6 +228,39 @@ test("approval requests decline schema-correctly and report blocked", async () =
   assert.deepEqual(initReply.result, { decision: "decline" });
 });
 
+test("approval requests route through askCenter when available (accept, decline, and null fallback)", async () => {
+  const accepted = setup({ FAKE_CODEX_MODE: "approval-live" });
+  const asked = [];
+  const acceptOutcome = await accepted.plugin.start(input({
+    brief: brief("execute"),
+    askCenter: async q => { asked.push(q); return { text: "允许" }; },
+  }));
+  assert.equal(acceptOutcome.summary, "approval:accept");
+  assert.equal(acceptOutcome.report, undefined);
+  assert.match(asked[0].text, /npm publish/);
+  assert.deepEqual(asked[0].options, ["允许", "拒绝"]);
+  accepted.plugin.close();
+
+  const declined = setup({ FAKE_CODEX_MODE: "approval-live" });
+  const declineOutcome = await declined.plugin.start(input({
+    brief: brief("execute"),
+    askCenter: async () => ({ text: "拒绝" }),
+  }));
+  assert.equal(declineOutcome.summary, "approval:decline");
+  assert.equal(declineOutcome.report, undefined);
+  declined.plugin.close();
+
+  const fallback = setup({ FAKE_CODEX_MODE: "approval-live" });
+  const fallbackOutcome = await fallback.plugin.start(input({
+    brief: brief("execute"),
+    askCenter: async () => null,
+  }));
+  assert.equal(fallbackOutcome.report?.kind, "blocked");
+  assert.match(fallbackOutcome.report?.text ?? "", /npm publish/);
+  assert.ok(fallback.events().some(e => e.method === "turn/interrupt"));
+  fallback.plugin.close();
+});
+
 test("a stray turn/started does not retarget the run", async () => {
   const { plugin } = setup({ FAKE_CODEX_MODE: "stray-turn" }, { idleTimeoutMs: 3000 });
   const metas = [];

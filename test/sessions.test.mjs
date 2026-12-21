@@ -270,13 +270,25 @@ test("list and discoverWorkspaces pass modelProviders: [] to include all provide
 });
 
 test("resolveExecutable resolves bare command names using case-insensitive Path env", t => {
+  const dirWithSubdir = mkdtempSync(path.join(os.tmpdir(), "codex-bin-dir-"));
   const binDir = mkdtempSync(path.join(os.tmpdir(), "codex-bin-"));
-  t.after(() => rmSync(binDir, { recursive: true, force: true }));
+  const winDir = mkdtempSync(path.join(os.tmpdir(), "codex-win-"));
+  t.after(() => {
+    rmSync(dirWithSubdir, { recursive: true, force: true });
+    rmSync(binDir, { recursive: true, force: true });
+    rmSync(winDir, { recursive: true, force: true });
+  });
+  mkdirSync(path.join(dirWithSubdir, "my-codex"), { recursive: true });
   const bin = path.join(binDir, "my-codex");
   writeFileSync(bin, "#!/bin/sh\n");
   chmodSync(bin, 0o755);
-  assert.equal(resolveExecutable("my-codex", { Path: binDir }), bin);
+  assert.equal(resolveExecutable("my-codex", { Path: `${dirWithSubdir}${path.delimiter}${binDir}` }), bin);
   assert.equal(resolveExecutable("/abs/codex", { Path: binDir }), "/abs/codex");
+
+  const cliJs = path.join(winDir, "cli.js");
+  writeFileSync(cliJs, "console.log('ok');\n");
+  writeFileSync(path.join(winDir, "codex.cmd"), '@echo off\r\n"%~dp0\\node.exe" "%dp0%\\cli.js" %*\r\n');
+  assert.equal(resolveExecutable("codex", { Path: winDir }, "win32"), cliJs);
 });
 
 test("non-project Documents/Codex scratch chats collapse into one workspace for discover/list/read", async t => {

@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess, type SpawnOptions } from "node:child_process";
-import { accessSync, constants } from "node:fs";
+import { accessSync, constants, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 
 // Codex thread IDs are UUIDv7; the pattern accepts any RFC 4122 layout.
@@ -27,39 +27,74 @@ export function pathEnvValue(env: NodeJS.ProcessEnv): string {
   return entry?.[1] ?? "";
 }
 
+function unwrapWindowsCmdShim(shimPath: string): string | null {
+  let content: string;
+  try {
+    content = readFileSync(shimPath, "utf8");
+  } catch {
+    return null;
+  }
+  const match = /["']?%~?dp0%?\\?([^"'\r\n]+?\.(?:c|m)?js)["']?/i.exec(content);
+  if (!match?.[1]) return null;
+  const candidate = path.resolve(path.dirname(shimPath), match[1].replace(/\\/g, path.sep));
+  try {
+    return statSync(candidate).isFile() ? candidate : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Resolve a bare command name on PATH (checking .exe/.cmd/.bat on Windows).
- * Absolute or relative paths are returned unchanged.
+ * Absolute or relative paths are returned unchanged (except unwrapping Windows
+ * .cmd/.bat shims to their JS entrypoint when possible).
  */
-export function resolveExecutable(command: string, env: NodeJS.ProcessEnv = process.env): string {
-  if (path.isAbsolute(command) || command.includes(path.sep) || command.includes("/")) {
-    return command;
+export function resolveExecutable(
+  command: string,
+  env: NodeJS.ProcessEnv = process.env,
+  platform: NodeJS.Platform = process.platform,
+): string {
+  const isExecutableFile = (candidate: string): boolean => {
+    try {
+      if (!statSync(candidate).isFile()) return false;
+      accessSync(candidate, platform === "win32" ? constants.F_OK : constants.X_OK);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  const finalize = (candidate: string): string =>
+    platform === "win32" && /\.(cmd|bat)$/i.test(candidate)
+      ? unwrapWindowsCmdShim(candidate) ?? candidate
+      : candidate;
+
+  if (path.isAbsolute(command) || command.includes(path.sep) || command.includes("/") || command.includes("\\")) {
+    return finalize(command);
   }
-  const exts = process.platform === "win32" ? [".exe", ".cmd", ".bat", ""] : [""];
-  const mode = process.platform === "win32" ? constants.F_OK : constants.X_OK;
-  for (const dir of pathEnvValue(env).split(path.delimiter)) {
+  const delim = platform === "win32" ? ";" : ":";
+  const exts = platform === "win32" ? [".exe", ".cmd", ".bat", ""] : [""];
+  for (const dir of pathEnvValue(env).split(delim)) {
     if (!dir) continue;
     for (const ext of exts) {
       const candidate = path.join(dir, command + ext);
-      try {
-        accessSync(candidate, mode);
-        return candidate;
-      } catch {
-        // keep looking
-      }
+      if (isExecutableFile(candidate)) return finalize(candidate);
     }
   }
   return command;
 }
 
 /**
- * Spawn an executable, resolving Windows .exe/.cmd/.bat shims and passing
- * shell: true only for .cmd/.bat scripts (Node refuses to spawn them directly).
+ * Spawn an executable, resolving Windows .exe/.cmd/.bat shims, unwrapping JS
+ * shims directly via node, and falling back to shell: true only for unwrapped
+ * .cmd/.bat scripts (Node refuses to spawn them directly).
  */
 export function spawnExecutable(command: string, args: string[], options: SpawnOptions): ChildProcess {
   const exe = resolveExecutable(command, options.env ?? process.env);
   if (process.platform === "win32") {
     const hide = options.stdio !== "inherit";
+    if (/\.(js|mjs|cjs)$/i.test(exe)) {
+      return spawn(process.execPath, [exe, ...args], { ...options, ...(hide && { windowsHide: true }) });
+    }
     if (/\.(cmd|bat)$/i.test(exe)) {
       const quoted = exe.includes(" ") ? `"${exe}"` : exe;
       return spawn(quoted, args, { ...options, shell: true, ...(hide && { windowsHide: true }) });

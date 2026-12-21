@@ -84,6 +84,7 @@ export interface SessionReadResult {
   /** Item position to continue a forward read from. */
   nextOffsetBytes: number;
   sourceFormat: "codex-thread-items";
+  offsetUnit: "items";
   fetchedAt: string;
 }
 
@@ -460,6 +461,7 @@ export async function readCodexSession(
     offsetBytes: tail ? 0 : offset,
     nextOffsetBytes: tail ? seen : next,
     sourceFormat: "codex-thread-items",
+    offsetUnit: "items",
     fetchedAt: new Date().toISOString(),
   };
 }
@@ -578,10 +580,16 @@ interface WireSnapshot {
   rateLimitReachedType: string | null;
 }
 
-const toWindow = (window: WireWindow | null): CodexQuotaWindow | null => window && {
-  usedPercent: window.usedPercent,
-  windowMinutes: window.windowDurationMins,
-  resetsAt: iso(window.resetsAt),
+const toWindow = (window: WireWindow | null): CodexQuotaWindow | null => {
+  if (!window || typeof window.usedPercent !== "number" || !Number.isFinite(window.usedPercent)) return null;
+  const usedPercent = Math.max(0, Math.min(100, window.usedPercent));
+  const rawMinutes = window.windowDurationMins;
+  const windowMinutes = typeof rawMinutes === "number" && Number.isFinite(rawMinutes) && rawMinutes > 0
+    ? Math.round(rawMinutes)
+    : null;
+  const rawReset = iso(window.resetsAt);
+  const resetsAt = rawReset && rawReset.trim().length > 0 ? rawReset.trim() : null;
+  return { usedPercent, windowMinutes, resetsAt };
 };
 
 /**
