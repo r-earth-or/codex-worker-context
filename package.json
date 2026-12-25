@@ -1,6 +1,6 @@
 {
   "name": "@cross-device-superagent/codex-worker-context",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Superagent Worker plugin for Codex",
   "keywords": [
     "superagent",
@@ -43,6 +43,7 @@
   },
   "superagent": {
     "apiVersion": 1,
+    "minWorkerVersion": "0.2.0",
     "id": "codex",
     "entry": "dist/worker-plugin.js",
     "binary": "codex"
